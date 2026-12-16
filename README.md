@@ -21,6 +21,18 @@ g1-leg-odometry \
   --output results/test.csv
 ```
 
+如需同时启动前端 3D 实时路径页面，配置一个本机可访问的 IP（例如本机 `0.0.0.0:8080` 或指定网卡 IP）：
+
+```bash
+g1-leg-odometry \
+  --net eth0 \
+  --config g1.toml \
+  --output results/test.csv \
+  --web-ui 0.0.0.0:8080
+```
+
+浏览器打开 `http://<配置的 IP>:8080/` 即可看到实时 3D 路径；轨迹会永久保留、颜色渐变表示历史，左键旋转、右键/Shift+左键平移、滚轮缩放。不配置 `--web-ui` 时不会启动网页，也不会向外发送数据。
+
 同时生成：
 
 - `results/test.csv`：位置、速度、姿态、接触、滑移和滤波诊断量。
@@ -36,6 +48,13 @@ g1-leg-odometry-offline \
   --input results/test_raw.csv \
   --output results/replayed.csv \
   --config g1.toml
+
+# 离线回放并同步推送到 3D 前端页面
+g1-leg-odometry-offline \
+  --input results/test_raw.csv \
+  --output results/replayed.csv \
+  --config g1.toml \
+  --web-ui 0.0.0.0:8080
 
 # 带真值的运动学步行验证
 g1-leg-odometry-validate --duration 12 --dt 0.004
@@ -58,6 +77,7 @@ leg_odometry/
 │   ├── kinematics.py        # G1 正运动学与足端雅可比
 │   ├── trajectory_io.py     # 轨迹、原始数据与离线读取
 │   ├── dds_runner.py        # DDS 与异步 CSV 写入
+│   ├── web_ui.py            # 前端实时路径页面与 SSE 推送
 │   ├── offline.py           # 离线重放
 │   ├── validation.py        # 带真值运动学验证
 │   └── resources/           # G1 模型与默认配置

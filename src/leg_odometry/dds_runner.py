@@ -12,6 +12,7 @@ from .config import OdometryConfig, resolve_config
 from .odometry import LegOdometry
 from .trajectory_io import RawSensorWriter, TrajectoryWriter
 from .types import SensorSample
+from .web_ui import WebUiServer, parse_web_ui
 
 
 class AsyncCsvLogger:
@@ -88,6 +89,11 @@ class DdsOdometry:
             output = Path(args.output)
             raw_output = output.with_name(f"{output.stem}_raw{output.suffix or '.csv'}")
         self.logger = AsyncCsvLogger(args.output, raw_output) if args.output else None
+        self.web_ui = None
+        if args.web_ui:
+            host, port = args.web_ui
+            self.web_ui = WebUiServer(host, port)
+            print(f"leg_odometry web UI: {self.web_ui.url}", flush=True)
         self.last_tick = None
         self.last_print = 0.0
         self.error = None
@@ -122,6 +128,8 @@ class DdsOdometry:
             state = self.estimator.update(sample)
             if self.logger:
                 self.logger.put_state(state)
+            if self.web_ui:
+                self.web_ui.broadcast(state)
             self.frames += 1
             now = time.perf_counter()
             if now - self.last_print >= 1.0:
@@ -140,6 +148,8 @@ class DdsOdometry:
             self._closed = True
             if self.logger:
                 self.logger.close()
+            if self.web_ui:
+                self.web_ui.close()
 
 
 def main(argv=None):
@@ -152,6 +162,8 @@ def main(argv=None):
     parser.add_argument("--model")
     parser.add_argument("--config")
     parser.add_argument("--seconds", type=float, default=0.0, help="0 表示持续运行")
+    parser.add_argument("--web-ui", metavar="HOST[:PORT]", type=parse_web_ui,
+                        help="启动前端页面并推送实时路径；例如 192.168.123.10:8080 或 0.0.0.0:8080")
     args = parser.parse_args(argv)
     try:
         runner = DdsOdometry(args)

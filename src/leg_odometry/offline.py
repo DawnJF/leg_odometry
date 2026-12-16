@@ -10,9 +10,10 @@ import numpy as np
 from .config import OdometryConfig
 from .odometry import LegOdometry
 from .trajectory_io import TrajectoryWriter, load_recording
+from .web_ui import WebUiServer, parse_web_ui
 
 
-def run(input_path, output_path, model_path=None, config_path=None):
+def run(input_path, output_path, model_path=None, config_path=None, web_ui=None):
     samples, truth = load_recording(input_path)
     if not samples:
         raise ValueError("输入没有传感器帧")
@@ -25,6 +26,8 @@ def run(input_path, output_path, model_path=None, config_path=None):
             state = estimator.update(sample)
             elapsed.append(time.perf_counter() - started)
             writer.write(state)
+            if web_ui is not None:
+                web_ui.broadcast(state)
             positions.append(state.position.copy())
     positions = np.asarray(positions)
     summary = {
@@ -53,11 +56,21 @@ def main(argv=None):
     parser.add_argument("--output", required=True, help="输出轨迹 CSV")
     parser.add_argument("--model", help="G1 MuJoCo XML，默认使用仓库模型")
     parser.add_argument("--config", help="TOML 参数文件，默认内置参数")
+    parser.add_argument("--web-ui", metavar="HOST[:PORT]", type=parse_web_ui,
+                        help="启动前端页面并推送回放路径；例如 0.0.0.0:8080")
     args = parser.parse_args(argv)
+    web_ui = None
+    if args.web_ui:
+        host, port = args.web_ui
+        web_ui = WebUiServer(host, port)
+        print(f"leg_odometry web UI: {web_ui.url}", flush=True)
     try:
-        summary = run(args.input, args.output, args.model, args.config)
+        summary = run(args.input, args.output, args.model, args.config, web_ui=web_ui)
     except (ValueError, OSError) as exc:
         parser.exit(1, f"leg_odometry: {exc}\n")
+    finally:
+        if web_ui is not None:
+            web_ui.close()
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
