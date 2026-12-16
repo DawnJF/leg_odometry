@@ -1,0 +1,43 @@
+# Continuous-time IMU noise densities; tune from a stationary log for a specific robot.
+[imu]
+gravity = 9.81
+gyro_noise = 0.008
+acc_noise = 0.06
+gyro_bias_noise = 0.0005
+acc_bias_noise = 0.008
+angular_accel_tau = 0.03
+# Set to 0 to use only gyro/accelerometer after initialization.
+orientation_noise = 0.08
+
+[kinematics]
+joint_noise = 0.0015
+contact_noise = 0.006
+touchdown_foot_std = 0.02
+
+[contact]
+contact_on_probability = 0.72
+contact_off_probability = 0.28
+contact_stance_time = 0.65
+contact_swing_time = 0.42
+contact_height_sigma = 0.018
+contact_swing_height = 0.075
+contact_swing_height_sigma = 0.045
+contact_speed_sigma = 0.075
+contact_swing_speed = 0.45
+contact_swing_speed_sigma = 0.30
+contact_evidence_hz = 25.0
+contact_speed_evidence = 0.15
+contact_reference_tau = 0.40
+# Walking recovery: prevents a contact-classification error from becoming permanent.
+max_swing_time = 0.90
+max_airborne_time = 0.08
+
+[slip]
+slip_speed_threshold = 0.09
+slip_noise_gain = 24.0
+nis_gate = 16.27
+max_noise_inflation = 100.0
+
+[timing]
+max_predict_dt = 0.01
+max_sensor_gap = 0.50

@@ -1,0 +1,62 @@
+<mujoco model="g1_leg_odometry">
+  <compiler angle="radian"/>
+  <worldbody>
+    <body name="pelvis" pos="0 0 0.793">
+      <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
+      <site name="imu_in_pelvis" pos="0.04525 0 -0.08339"/>
+      <joint name="floating_base_joint" type="free" limited="false"/>
+
+      <body name="left_hip_pitch_link" pos="0 0.064452 -0.1027">
+        <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
+        <joint name="left_hip_pitch_joint" axis="0 1 0"/>
+        <body name="left_hip_roll_link" pos="0 0.052 -0.030465" quat="0.996179 0 -0.0873386 0">
+          <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
+          <joint name="left_hip_roll_joint" axis="1 0 0"/>
+          <body name="left_hip_yaw_link" pos="0.025001 0 -0.12412">
+            <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
+            <joint name="left_hip_yaw_joint" axis="0 0 1"/>
+            <body name="left_knee_pitch_link" pos="-0.078273 0.0021489 -0.17734" quat="0.996179 0 0.0873386 0">
+              <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
+              <joint name="left_knee_pitch_joint" axis="0 1 0"/>
+              <body name="left_ankle_pitch_link" pos="0 -9.4445e-05 -0.30001">
+                <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
+                <joint name="left_ankle_pitch_joint" axis="0 1 0"/>
+                <body name="left_ankle_roll_link" pos="0 0 -0.017558">
+                  <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
+                  <joint name="left_ankle_roll_joint" axis="1 0 0"/>
+                  <site name="left_foot"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+
+      <body name="right_hip_pitch_link" pos="0 -0.064452 -0.1027">
+        <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
+        <joint name="right_hip_pitch_joint" axis="0 1 0"/>
+        <body name="right_hip_roll_link" pos="0 -0.052 -0.030465" quat="0.996179 0 -0.0873386 0">
+          <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
+          <joint name="right_hip_roll_joint" axis="1 0 0"/>
+          <body name="right_hip_yaw_link" pos="0.025001 0 -0.12412">
+            <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
+            <joint name="right_hip_yaw_joint" axis="0 0 1"/>
+            <body name="right_knee_pitch_link" pos="-0.078273 -0.0021489 -0.17734" quat="0.996179 0 0.0873386 0">
+              <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
+              <joint name="right_knee_pitch_joint" axis="0 1 0"/>
+              <body name="right_ankle_pitch_link" pos="0 9.4445e-05 -0.30001">
+                <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
+                <joint name="right_ankle_pitch_joint" axis="0 1 0"/>
+                <body name="right_ankle_roll_link" pos="0 0 -0.017558">
+                  <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
+                  <joint name="right_ankle_roll_joint" axis="1 0 0"/>
+                  <site name="right_foot"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
