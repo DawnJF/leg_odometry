@@ -24,12 +24,13 @@ class LegOdometry:
         self.contact_estimator = KinematicContactEstimator(self.config)
         self._initialized = False
         self._stamp = 0.0
+        self._last_tick: int | None = None
         self._omega = np.zeros(3)
         self._alpha = np.zeros(3)
         self._ground_height = np.zeros(2)
-        self._foot_reference_z = np.zeros(2)
         self._nis = np.zeros(2)
         self._slip = np.zeros(2)
+        self._stationary_time = 0.0
         self._state: OdometryState | None = None
         self.last_update_seconds = 0.0
 
@@ -45,6 +46,8 @@ class LegOdometry:
 
     def reset(self, sample: SensorSample) -> OdometryState:
         started = time.perf_counter()
+        self._last_tick = None
+        stamp = self._sample_stamp(sample)
         self.filter = ContactInvariantEKF(self.config)
         self.contact_estimator = KinematicContactEstimator(self.config)
         self.contact_estimator.reset(sample.contact)
@@ -63,24 +66,41 @@ class LegOdometry:
         feet = position + relative_world
         self.filter.initialize(rotation, position, acc_bias, feet)
         self._ground_height = feet[:, 2].copy()
-        self._foot_reference_z = relative_world[:, 2].copy()
         self._omega = omega.copy()
         self._alpha.fill(0.0)
-        self._stamp = float(sample.stamp)
+        self._stamp = stamp
         self._initialized = True
         self._nis.fill(0.0)
         self._slip.fill(0.0)
-        self._state = self._make_state(sample.stamp)
+        self._stationary_time = 0.0
+        self._state = self._make_state(stamp)
         self.last_update_seconds = time.perf_counter() - started
         return self._state
+
+    def _sample_stamp(self, sample: SensorSample) -> float:
+        if sample.tick is None:
+            stamp = float(sample.stamp)
+            if not np.isfinite(stamp):
+                raise ValueError("传感器时间戳必须有限")
+            return stamp
+        tick = int(sample.tick)
+        if tick < 0 or tick > 0xFFFFFFFF:
+            raise ValueError("传感器 tick 必须是 uint32 毫秒计数")
+        if self._last_tick is None:
+            stamp = tick * 0.001
+        else:
+            delta = tick - self._last_tick
+            if delta < -0x80000000:
+                delta += 0x100000000
+            stamp = self._stamp + delta * 0.001
+        self._last_tick = tick
+        return stamp
 
     def update(self, sample: SensorSample) -> OdometryState:
         started = time.perf_counter()
         if not self._initialized:
             return self.reset(sample)
-        stamp = float(sample.stamp)
-        if not np.isfinite(stamp):
-            raise ValueError("传感器时间戳必须有限")
+        stamp = self._sample_stamp(sample)
         dt = stamp - self._stamp
         if dt <= 0.0:
             raise ValueError(f"传感器时间戳必须递增，dt={dt:.6g}s")
@@ -108,27 +128,27 @@ class LegOdometry:
         foot_world = np.empty((2, 3))
         foot_speed = np.empty(2)
         relative_z = np.empty(2)
+        relative_velocities = np.empty((2, 3))
         for i, frame in enumerate(frames):
             foot_world[i] = self.filter.position + self.filter.rotation @ frame.position
             relative_z[i] = self.filter.rotation[2] @ frame.position
             relative_velocity = (frame.jacobian @ leg_dq
                                  + np.cross(omega, frame.position))
+            relative_velocities[i] = relative_velocity
             foot_speed[i] = np.linalg.norm(
                 self.filter.velocity + self.filter.rotation @ relative_velocity)
-        height = relative_z - self._foot_reference_z
+        height = relative_z - np.min(relative_z)
         probability, contacts, rising, _ = self.contact_estimator.update(
             dt, height, foot_speed, sample.contact)
         for i, frame in enumerate(frames):
             if rising[i]:
-                self._foot_reference_z[i] = relative_z[i]
                 foot_world[i, 2] = self._ground_height[i]
                 self.filter.reset_foot(i, foot_world[i])
-            elif contacts[i] and probability[i] > 0.8:
-                blend = 1.0 - np.exp(-dt / self.config.contact_reference_tau)
-                self._foot_reference_z[i] += blend * (relative_z[i] - self._foot_reference_z[i])
             diagnostics = self.filter.update_contact(
                 i, frame.position, frame.jacobian,
                 probability[i] if contacts[i] else 0.0, foot_speed[i])
+            self.filter.update_contact_velocity(
+                relative_velocities[i], probability[i] if contacts[i] else 0.0, dt)
             self._nis[i] = diagnostics.nis
             speed_score = np.clip(
                 (foot_speed[i] - self.config.slip_speed_threshold)
@@ -137,6 +157,12 @@ class LegOdometry:
                 (diagnostics.nis - self.config.nis_gate)
                 / (5.0 * self.config.nis_gate), 0.0, 1.0)
             self._slip[i] = max(speed_score, nis_score) if contacts[i] else 0.0
+        stationary = (np.all(contacts)
+                      and np.linalg.norm(omega) < self.config.stationary_gyro_threshold
+                      and np.max(np.abs(leg_dq)) < self.config.stationary_joint_speed_threshold)
+        self._stationary_time = self._stationary_time + dt if stationary else 0.0
+        if self._stationary_time >= self.config.stationary_hold_time:
+            self.filter.update_zero_velocity(dt)
         self._state = self._make_state(stamp)
         self.last_update_seconds = time.perf_counter() - started
         return self._state

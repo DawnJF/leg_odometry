@@ -43,10 +43,12 @@ class _SseHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         web_ui = self.server.web_ui  # type: ignore[attr-defined]
         if self.path in ("/", "/index.html"):
+            payload = web_ui.index_html.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
-            self.wfile.write(web_ui.index_html.encode("utf-8"))
+            self.wfile.write(payload)
             return
 
         if self.path == "/stream":
@@ -58,9 +60,11 @@ class _SseHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
             client_queue: queue.Queue[str | None] = queue.Queue(maxsize=128)
-            web_ui._add_client(client_queue)
+            history = web_ui._add_client(client_queue)
             try:
                 self.wfile.write(b"retry: 3000\n\n")
+                for item in history:
+                    self.wfile.write(item.encode("utf-8"))
                 self.wfile.flush()
                 while True:
                     try:
@@ -88,19 +92,24 @@ class WebUiServer:
         self.port = port
         self.index_html = _INDEX_HTML
         self._clients: list[queue.Queue[str | None]] = []
+        self._history: list[str] = []
         self._lock = threading.Lock()
         self._server = ThreadingHTTPServer((host, port), _SseHandler)
+        self.port = self._server.server_address[1]
         self._server.web_ui = self  # type: ignore[attr-defined]
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
 
     @property
     def url(self) -> str:
-        return f"http://{self.host}:{self.port}/"
+        host = "127.0.0.1" if self.host in ("0.0.0.0", "::") else self.host
+        return f"http://{host}:{self.port}/"
 
-    def _add_client(self, q: queue.Queue[str | None]) -> None:
+    def _add_client(self, q: queue.Queue[str | None]) -> list[str]:
         with self._lock:
+            history = self._history.copy()
             self._clients.append(q)
+        return history
 
     def _remove_client(self, q: queue.Queue[str | None]) -> None:
         with self._lock:
@@ -112,6 +121,7 @@ class WebUiServer:
     def broadcast(self, state: OdometryState) -> None:
         payload = "data: " + json.dumps(_state_to_json(state), ensure_ascii=False) + "\n\n"
         with self._lock:
+            self._history.append(payload)
             for client in list(self._clients):
                 try:
                     client.put_nowait(payload)
@@ -128,6 +138,7 @@ class WebUiServer:
             self._clients.clear()
         self._server.shutdown()
         self._thread.join(timeout=2.0)
+        self._server.server_close()
 
 
 _INDEX_HTML = """<!DOCTYPE html>
@@ -456,7 +467,7 @@ function onPointerMove(e) {
   const dy = e.clientY - lastY;
   if (dragMode === 'rotate') {
     azimuth -= dx * 0.006;
-    elevation -= dy * 0.006;
+    elevation += dy * 0.006;
     elevation = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, elevation));
   } else {
     const cam = getCamera();

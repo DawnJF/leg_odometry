@@ -1,4 +1,5 @@
 import os
+import http.client
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,7 @@ from leg_odometry.types import SensorSample
 from leg_odometry.offline import run
 from leg_odometry.trajectory_io import RawSensorWriter, load_recording
 from leg_odometry.validation import SyntheticG1Walk
+from leg_odometry.web_ui import WebUiServer
 
 
 class RotationTest(unittest.TestCase):
@@ -31,22 +33,38 @@ class RotationTest(unittest.TestCase):
             rotation = so3_exp(vector)
             np.testing.assert_allclose(so3_exp(so3_log(rotation)), rotation, atol=2e-6)
             np.testing.assert_allclose(rotation @ rotation.T, np.eye(3), atol=1e-12)
-            np.testing.assert_allclose(quat_to_rot(rot_to_quat(rotation)), rotation, atol=1e-10)
-        np.testing.assert_allclose(so3_log(so3_exp([0.1, -0.2, 0.3])), [0.1, -0.2, 0.3], atol=1e-12)
+            np.testing.assert_allclose(
+                quat_to_rot(rot_to_quat(rotation)), rotation, atol=1e-10
+            )
+        np.testing.assert_allclose(
+            so3_log(so3_exp([0.1, -0.2, 0.3])), [0.1, -0.2, 0.3], atol=1e-12
+        )
 
 
 class FilterTest(unittest.TestCase):
     def test_contact_update_corrects_position_in_right_direction(self):
         config = OdometryConfig(orientation_noise=0.0)
         f = ContactInvariantEKF(config)
-        f.initialize(np.eye(3), [0.1, 0.0, 0.7], np.zeros(3),
-                     [[0.0, 0.0, 0.0], [0.0, -0.2, 0.0]])
+        f.initialize(
+            np.eye(3), [0.1, 0.0, 0.7], np.zeros(3), [[0.0, 0.0, 0.0], [0.0, -0.2, 0.0]]
+        )
         f.covariance[:3, :] = 0.0
         f.covariance[:, :3] = 0.0
         for _ in range(40):
             f.update_contact(0, np.array([0.0, 0.0, -0.7]), np.zeros((3, 12)), 1.0, 0.0)
         self.assertLess(abs(f.position[0] - f.feet[0, 0]), 1e-3)
         self.assertAlmostEqual(f.position[2] - f.feet[0, 2], 0.7, places=3)
+
+    def test_contact_velocity_update_corrects_velocity_toward_zero(self):
+        config = OdometryConfig(orientation_noise=0.0)
+        f = ContactInvariantEKF(config)
+        f.initialize(np.eye(3), np.zeros(3), np.zeros(3), np.zeros((2, 3)))
+        f.velocity = np.array([0.2, -0.1, 0.05])
+        for _ in range(40):
+            f.update_contact_velocity(np.zeros(3), 1.0, 0.01)
+        self.assertLess(np.linalg.norm(f.velocity), 0.01)
+        self.assertLess(f.velocity[0], 0.2)
+        self.assertGreater(f.velocity[1], -0.1)
 
     def test_orientation_update_uses_world_error(self):
         config = OdometryConfig(orientation_noise=0.01)
@@ -68,18 +86,44 @@ class ContactRecoveryTest(unittest.TestCase):
         max_airborne = 0
         for _ in range(120):
             _, contacts, _, recovery = estimator.update(
-                0.01, np.array([0.3, 0.3]), np.array([2.0, 2.0]))
+                0.01, np.array([0.3, 0.3]), np.array([2.0, 2.0])
+            )
             recovered |= bool(np.any(recovery))
             airborne = airborne + 1 if not np.any(contacts) else 0
             max_airborne = max(max_airborne, airborne)
         self.assertTrue(recovered)
         self.assertLessEqual(max_airborne, 9)
 
+    def test_contact_transition_dwell_times(self):
+        estimator = KinematicContactEstimator(
+            OdometryConfig(contact_min_stance_time=0.05, contact_min_swing_time=0.04)
+        )
+        for _ in range(4):
+            _, contacts, _, _ = estimator.update(
+                0.01, np.zeros(2), np.zeros(2), external=np.zeros(2)
+            )
+        np.testing.assert_array_equal(contacts, [True, True])
+        _, contacts, _, _ = estimator.update(
+            0.01, np.zeros(2), np.zeros(2), external=np.zeros(2)
+        )
+        np.testing.assert_array_equal(contacts, [False, False])
+        for _ in range(3):
+            _, contacts, _, _ = estimator.update(
+                0.01, np.zeros(2), np.zeros(2), external=np.ones(2)
+            )
+        np.testing.assert_array_equal(contacts, [False, False])
+        _, contacts, rising, _ = estimator.update(
+            0.01, np.zeros(2), np.zeros(2), external=np.ones(2)
+        )
+        np.testing.assert_array_equal(contacts, [True, True])
+        np.testing.assert_array_equal(rising, [True, True])
+
     def test_external_contact_is_not_overridden(self):
         estimator = KinematicContactEstimator(OdometryConfig())
         for _ in range(120):
             _, contacts, _, recovery = estimator.update(
-                0.01, np.zeros(2), np.zeros(2), external=np.zeros(2))
+                0.01, np.zeros(2), np.zeros(2), external=np.zeros(2)
+            )
         np.testing.assert_array_equal(contacts, [False, False])
         np.testing.assert_array_equal(recovery, [False, False])
 
@@ -95,9 +139,15 @@ class G1OdometryTest(unittest.TestCase):
             cls.q29[side + 4] = -0.25
 
     def sample(self, stamp, contact=(1.0, 1.0)):
-        return SensorSample(stamp, self.q29.copy(), np.zeros(29), np.zeros(3),
-                            np.array([0.0, 0.0, 9.81]), np.array([1.0, 0.0, 0.0, 0.0]),
-                            np.asarray(contact, dtype=float))
+        return SensorSample(
+            stamp,
+            self.q29.copy(),
+            np.zeros(29),
+            np.zeros(3),
+            np.array([0.0, 0.0, 9.81]),
+            np.array([1.0, 0.0, 0.0, 0.0]),
+            np.asarray(contact, dtype=float),
+        )
 
     def test_site_jacobian_matches_finite_difference(self):
         frames = self.kinematics.update(self.q29)
@@ -110,18 +160,46 @@ class G1OdometryTest(unittest.TestCase):
             p_plus = self.kinematics.update(plus)[side].position
             p_minus = self.kinematics.update(minus)[side].position
             numerical = (p_plus - p_minus) / (2.0 * epsilon)
-            np.testing.assert_allclose(frames[side].jacobian[:, joint], numerical, atol=2e-6)
+            np.testing.assert_allclose(
+                frames[side].jacobian[:, joint], numerical, atol=2e-6
+            )
 
     def test_module_entry_and_packaged_config(self):
         environment = os.environ.copy()
         environment["PYTHONPATH"] = str(PROJECT_ROOT / "src")
         result = subprocess.run(
             [sys.executable, "-m", "leg_odometry.dds_runner", "--help"],
-            cwd=PROJECT_ROOT, env=environment, capture_output=True, text=True, timeout=20,
+            cwd=PROJECT_ROOT,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=20,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         expected = PROJECT_ROOT / "src/leg_odometry/resources/g1.toml"
         self.assertEqual(resolve_config("g1.toml"), expected)
+
+    def test_web_ui_serves_history_to_late_browser(self):
+        estimator = LegOdometry()
+        state = estimator.update(self.sample(0.0))
+        server = WebUiServer("127.0.0.1", 0)
+        connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=3)
+        try:
+            server.broadcast(state)
+            connection.request("GET", "/")
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertIn(b"<canvas", response.read())
+            connection.request("GET", "/stream")
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.fp.readline(), b"retry: 3000\n")
+            self.assertEqual(response.fp.readline(), b"\n")
+            self.assertTrue(response.fp.readline().startswith(b"data: "))
+            response.close()
+        finally:
+            connection.close()
+            server.close()
 
     def test_static_standing_does_not_drift(self):
         estimator = LegOdometry(config=OdometryConfig(orientation_noise=0.0))
@@ -131,13 +209,29 @@ class G1OdometryTest(unittest.TestCase):
         np.testing.assert_allclose(state.position, initial, atol=1e-9)
         np.testing.assert_allclose(state.velocity, 0.0, atol=1e-9)
         np.testing.assert_array_equal(state.contact, [True, True])
-        self.assertTrue(np.all(np.linalg.eigvalsh(estimator.filter.covariance) > -1e-12))
+        self.assertTrue(
+            np.all(np.linalg.eigvalsh(estimator.filter.covariance) > -1e-12)
+        )
 
     def test_duplicate_timestamp_is_rejected(self):
         estimator = LegOdometry()
         estimator.update(self.sample(1.0))
         with self.assertRaisesRegex(ValueError, "递增"):
             estimator.update(self.sample(1.0))
+
+    def test_robot_tick_drives_time_and_handles_wraparound(self):
+        estimator = LegOdometry()
+        first = self.sample(10.0)
+        first.tick = 0xFFFFFFFE
+        initial = estimator.update(first)
+        second = self.sample(100.0)
+        second.tick = 0
+        state = estimator.update(second)
+        self.assertAlmostEqual(state.stamp - initial.stamp, 0.002)
+        third = self.sample(100.1)
+        third.tick = 2
+        state = estimator.update(third)
+        self.assertAlmostEqual(state.stamp - initial.stamp, 0.004)
 
     def test_walking_with_autonomous_contact_detection(self):
         samples, truth, contacts = SyntheticG1Walk(duration=3.0, dt=0.01).generate()
@@ -150,7 +244,7 @@ class G1OdometryTest(unittest.TestCase):
             detected.append(state.contact.copy())
         error = np.asarray(positions) - truth
         error -= error[0]
-        rmse = np.sqrt(np.mean(np.sum(error ** 2, axis=1)))
+        rmse = np.sqrt(np.mean(np.sum(error**2, axis=1)))
         self.assertLess(rmse, 0.015)
         moving = samples[-1].stamp >= 0.8
         accuracy = np.mean(np.asarray(detected)[moving] == contacts[moving])
@@ -176,16 +270,18 @@ class G1OdometryTest(unittest.TestCase):
         positions = []
         for k, sample in enumerate(samples):
             noisy = SensorSample(
-                sample.stamp, sample.q + rng.normal(0.0, 0.0008, 29),
+                sample.stamp,
+                sample.q + rng.normal(0.0, 0.0008, 29),
                 sample.dq + rng.normal(0.0, 0.01, 29),
                 sample.gyro + 0.002 + rng.normal(0.0, 0.002, 3),
                 sample.acc + np.array([0.02, -0.01, 0.03]) + rng.normal(0.0, 0.03, 3),
-                sample.quat if k == 0 else None, None,
+                sample.quat if k == 0 else None,
+                None,
             )
             positions.append(estimator.update(noisy).position.copy())
         error = np.asarray(positions) - truth
         error -= error[0]
-        rmse = np.sqrt(np.mean(np.sum(error ** 2, axis=1)))
+        rmse = np.sqrt(np.mean(np.sum(error**2, axis=1)))
         self.assertLess(rmse, 0.02)
 
     def test_raw_sensor_csv_can_be_replayed(self):
@@ -237,8 +333,10 @@ class G1OdometryTest(unittest.TestCase):
                 q = self.q29[:joint_count]
                 recording = {
                     "stamp": np.arange(count) * 0.004,
-                    "q": np.tile(q, (count, 1)), "dq": np.zeros((count, joint_count)),
-                    "gyro": np.zeros((count, 3)), "acc": np.tile([0.0, 0.0, 9.81], (count, 1)),
+                    "q": np.tile(q, (count, 1)),
+                    "dq": np.zeros((count, joint_count)),
+                    "gyro": np.zeros((count, 3)),
+                    "acc": np.tile([0.0, 0.0, 9.81], (count, 1)),
                     "quat": np.tile([1.0, 0.0, 0.0, 0.0], (count, 1)),
                     "contact": np.ones((count, 2)),
                     "truth_position": np.zeros((count, 3)),
@@ -250,11 +348,25 @@ class G1OdometryTest(unittest.TestCase):
                 self.assertLess(summary["position_rmse_m"], 1e-9)
             csv_path = root / "recording.csv"
             with csv_path.open("w", encoding="utf-8") as stream:
-                names = ["stamp"] + [f"q_{i}" for i in range(12)] + [f"dq_{i}" for i in range(12)]
-                names += [f"gyro_{i}" for i in range(3)] + [f"acc_{i}" for i in range(3)]
+                names = (
+                    ["stamp"]
+                    + [f"q_{i}" for i in range(12)]
+                    + [f"dq_{i}" for i in range(12)]
+                )
+                names += [f"gyro_{i}" for i in range(3)] + [
+                    f"acc_{i}" for i in range(3)
+                ]
                 stream.write(",".join(names) + "\n")
                 for k in range(count):
-                    row = [k * 0.004, *self.q29[:12], *np.zeros(12), *np.zeros(3), 0.0, 0.0, 9.81]
+                    row = [
+                        k * 0.004,
+                        *self.q29[:12],
+                        *np.zeros(12),
+                        *np.zeros(3),
+                        0.0,
+                        0.0,
+                        9.81,
+                    ]
                     stream.write(",".join(map(str, row)) + "\n")
             summary = run(csv_path, root / "csv_trajectory.csv")
             self.assertEqual(summary["frames"], count)

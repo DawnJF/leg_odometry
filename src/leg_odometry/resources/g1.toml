@@ -2,7 +2,7 @@
 [imu]
 gravity = 9.81
 gyro_noise = 0.008
-acc_noise = 0.06
+acc_noise = 0.30
 gyro_bias_noise = 0.0005
 acc_bias_noise = 0.008
 angular_accel_tau = 0.03
@@ -12,6 +12,9 @@ orientation_noise = 0.08
 [kinematics]
 joint_noise = 0.0015
 contact_noise = 0.006
+contact_velocity_noise = 0.06
+contact_velocity_evidence_hz = 25.0
+contact_velocity_nis_gate = 16.27
 touchdown_foot_std = 0.02
 
 [contact]
@@ -27,7 +30,8 @@ contact_swing_speed = 0.45
 contact_swing_speed_sigma = 0.30
 contact_evidence_hz = 25.0
 contact_speed_evidence = 0.15
-contact_reference_tau = 0.40
+contact_min_stance_time = 0.12
+contact_min_swing_time = 0.08
 # Walking recovery: prevents a contact-classification error from becoming permanent.
 max_swing_time = 0.90
 max_airborne_time = 0.08
@@ -35,9 +39,13 @@ max_airborne_time = 0.08
 [slip]
 slip_speed_threshold = 0.09
 slip_noise_gain = 24.0
-nis_gate = 16.27
-max_noise_inflation = 100.0
+nis_gate = 100.0
+max_noise_inflation = 10.0
 
 [timing]
 max_predict_dt = 0.01
 max_sensor_gap = 0.50
+stationary_velocity_noise = 0.02
+stationary_gyro_threshold = 0.035
+stationary_joint_speed_threshold = 0.08
+stationary_hold_time = 0.25

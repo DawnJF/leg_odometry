@@ -52,9 +52,10 @@ g1-leg-odometry-offline \
 # 离线回放并同步推送到 3D 前端页面
 g1-leg-odometry-offline \
   --input results/test_raw.csv \
-  --output results/replayed.csv \
+  --output results/tmp_replayed.csv \
   --config g1.toml \
-  --web-ui 0.0.0.0:8080
+  --web-ui 0.0.0.0:8080 \
+  --keep-open
 
 # 带真值的运动学步行验证
 g1-leg-odometry-validate --duration 12 --dt 0.004
@@ -65,6 +66,8 @@ g1-leg-odometry-validate --duration 12 --dt 0.004 --slip
 uv pip install --python .venv/bin/python -e '.[dev]'
 pytest
 ```
+
+`0.0.0.0` 是服务监听地址。浏览器与程序在同一台电脑时打开 `http://127.0.0.1:8080/`；从局域网另一台电脑访问时使用运行程序的电脑 IP。离线回放指定 `--keep-open` 后，完整轨迹会保留在服务端，回放结束后才打开的浏览器也能加载；看完按 Ctrl+C 停止服务。不加该参数时，回放结束会关闭 Web 服务。
 
 ## 项目结构
 

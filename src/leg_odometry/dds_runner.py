@@ -101,7 +101,7 @@ class DdsOdometry:
         self._lock = threading.Lock()
         self._closed = False
         self.subscriber = ChannelSubscriber(args.topic, LowState_)
-        self.subscriber.Init(self._on_state, 1)
+        self.subscriber.Init(self._on_state, 32)
 
     def _on_state(self, msg):
         with self._lock:
@@ -122,6 +122,7 @@ class DdsOdometry:
                 gyro=np.asarray(msg.imu_state.gyroscope, dtype=float),
                 acc=np.asarray(msg.imu_state.accelerometer, dtype=float),
                 quat=np.asarray(msg.imu_state.quaternion, dtype=float),
+                tick=tick,
             )
             if self.logger:
                 self.logger.put_raw(sample, tick)

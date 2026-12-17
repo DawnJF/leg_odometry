@@ -24,7 +24,7 @@
                 <body name="left_ankle_roll_link" pos="0 0 -0.017558">
                   <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
                   <joint name="left_ankle_roll_joint" axis="1 0 0"/>
-                  <site name="left_foot"/>
+                  <site name="left_foot" pos="0.035 0 -0.03"/>
                 </body>
               </body>
             </body>
@@ -50,7 +50,7 @@
                 <body name="right_ankle_roll_link" pos="0 0 -0.017558">
                   <inertial pos="0 0 0" mass="1" diaginertia="1 1 1"/>
                   <joint name="right_ankle_roll_joint" axis="1 0 0"/>
-                  <site name="right_foot"/>
+                  <site name="right_foot" pos="0.035 0 -0.03"/>
                 </body>
               </body>
             </body>

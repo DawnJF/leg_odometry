@@ -27,11 +27,18 @@ def resolve_config(path: str | Path | None) -> Path:
 class OdometryConfig:
     gravity: float = 9.81
     gyro_noise: float = 0.008
-    acc_noise: float = 0.06
+    acc_noise: float = 0.30
     gyro_bias_noise: float = 0.0005
     acc_bias_noise: float = 0.008
     joint_noise: float = 0.0015
     contact_noise: float = 0.006
+    contact_velocity_noise: float = 0.06
+    contact_velocity_evidence_hz: float = 25.0
+    contact_velocity_nis_gate: float = 16.27
+    stationary_velocity_noise: float = 0.02
+    stationary_gyro_threshold: float = 0.035
+    stationary_joint_speed_threshold: float = 0.08
+    stationary_hold_time: float = 0.25
     orientation_noise: float = 0.08
     initial_orientation_std: float = 0.03
     initial_velocity_std: float = 0.10
@@ -55,25 +62,28 @@ class OdometryConfig:
     contact_swing_speed_sigma: float = 0.30
     contact_evidence_hz: float = 25.0
     contact_speed_evidence: float = 0.15
-    contact_reference_tau: float = 0.40
+    contact_min_stance_time: float = 0.12
+    contact_min_swing_time: float = 0.08
     max_swing_time: float = 0.90
     max_airborne_time: float = 0.08
     slip_speed_threshold: float = 0.09
     slip_noise_gain: float = 24.0
-    nis_gate: float = 16.27
-    max_noise_inflation: float = 100.0
+    nis_gate: float = 100.0
+    max_noise_inflation: float = 10.0
 
     def validate(self) -> "OdometryConfig":
         for field in fields(self):
             value = getattr(self, field.name)
             if not np.isfinite(value):
                 raise ValueError(f"配置 {field.name} 必须为有限数")
-            if field.name not in ("orientation_noise", "slip_noise_gain") and value <= 0.0:
+            if field.name not in ("orientation_noise", "slip_noise_gain", "contact_velocity_noise") and value <= 0.0:
                 raise ValueError(f"配置 {field.name} 必须大于 0")
         if self.orientation_noise < 0.0:
             raise ValueError("orientation_noise 不能为负；设为 0 可关闭四元数修正")
         if self.slip_noise_gain < 0.0:
             raise ValueError("slip_noise_gain 不能为负；设为 0 可关闭速度自适应")
+        if self.contact_velocity_noise < 0.0:
+            raise ValueError("contact_velocity_noise 不能为负；设为 0 可关闭接触速度修正")
         if not 0.0 < self.contact_off_probability < self.contact_on_probability < 1.0:
             raise ValueError("接触概率门限必须满足 0 < off < on < 1")
         if self.nis_gate <= 0.0 or self.max_noise_inflation < 1.0:

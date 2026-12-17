@@ -14,6 +14,7 @@ class SensorSample:
     acc: np.ndarray
     quat: np.ndarray | None = None
     contact: np.ndarray | tuple[float, float] | None = None
+    tick: int | None = None
 
 
 @dataclass(slots=True)

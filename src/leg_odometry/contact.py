@@ -16,10 +16,12 @@ class KinematicContactEstimator:
         self.contact = np.ones(2, dtype=bool)
         self.recovery = np.zeros(2, dtype=bool)
         self.since_contact = np.zeros(2)
+        self.since_transition = np.zeros(2)
         self.since_any_contact = 0.0
 
     def reset(self, contact=None) -> None:
         self.since_contact.fill(0.0)
+        self.since_transition.fill(0.0)
         self.since_any_contact = 0.0
         self.recovery.fill(False)
         if contact is None:
@@ -32,6 +34,7 @@ class KinematicContactEstimator:
     def update(self, dt: float, height: np.ndarray, speed: np.ndarray, external=None):
         c = self.config
         self.since_contact += dt
+        self.since_transition += dt
         self.since_any_contact += dt
         self.recovery.fill(False)
         if external is not None:
@@ -60,10 +63,13 @@ class KinematicContactEstimator:
                     best = candidates[np.argmin(height[candidates])]
                     self.recovery[best] = True
             self.probability[self.recovery] = 1.0
-        rising = (~self.contact) & (self.probability >= self.config.contact_on_probability)
-        falling = self.contact & (self.probability <= self.config.contact_off_probability)
+        rising = ((~self.contact) & (self.probability >= self.config.contact_on_probability)
+                  & ((self.since_transition >= self.config.contact_min_swing_time) | self.recovery))
+        falling = ((self.contact) & (self.probability <= self.config.contact_off_probability)
+                   & (self.since_transition >= self.config.contact_min_stance_time))
         self.contact[rising] = True
         self.contact[falling] = False
+        self.since_transition[rising | falling] = 0.0
         self.since_contact[self.contact] = 0.0
         if np.any(self.contact):
             self.since_any_contact = 0.0

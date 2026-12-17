@@ -86,6 +86,35 @@ class ContactInvariantEKF:
         self.covariance = f @ self.covariance @ f.T + q
         self.covariance = 0.5 * (self.covariance + self.covariance.T)
 
+    def update_contact_velocity(self, relative_velocity: np.ndarray,
+                                probability: float, dt: float) -> UpdateDiagnostics:
+        if probability < 0.8 or self.config.contact_velocity_noise <= 0.0:
+            return UpdateDiagnostics()
+        c = self.config
+        h = np.zeros((3, 21))
+        h[:, VELOCITY] = np.eye(3)
+        innovation = -(self.velocity + self.rotation @ relative_velocity)
+        evidence_scale = min(1.0, dt * c.contact_velocity_evidence_hz)
+        noise = np.eye(3) * (c.contact_velocity_noise ** 2
+                            / max(evidence_scale, 1e-3) / max(probability, 0.05))
+        s = h @ self.covariance @ h.T + noise
+        try:
+            solved = np.linalg.solve(s, innovation)
+        except np.linalg.LinAlgError:
+            return UpdateDiagnostics(noise_inflation=c.max_noise_inflation)
+        nis = float(innovation @ solved)
+        robust_scale = min(c.max_noise_inflation, max(1.0, nis / c.contact_velocity_nis_gate))
+        diagnostics = UpdateDiagnostics(nis=nis, noise_inflation=robust_scale)
+        return self._update(h, innovation, noise * robust_scale, diagnostics)
+
+    def update_zero_velocity(self, dt: float) -> UpdateDiagnostics:
+        h = np.zeros((3, 21))
+        h[:, VELOCITY] = np.eye(3)
+        evidence_scale = min(1.0, dt * self.config.contact_velocity_evidence_hz)
+        noise = np.eye(3) * (self.config.stationary_velocity_noise ** 2
+                            / max(evidence_scale, 1e-3))
+        return self._update(h, -self.velocity, noise)
+
     def update_orientation(self, measured: np.ndarray) -> UpdateDiagnostics:
         if self.config.orientation_noise <= 0.0:
             return UpdateDiagnostics()

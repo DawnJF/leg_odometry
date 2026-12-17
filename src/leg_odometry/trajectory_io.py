@@ -120,6 +120,7 @@ def load_recording(path: str | Path):
     if time_key is None:
         raise ValueError("输入缺少 stamp/time/t 时间列")
     stamps = np.asarray(data[time_key], dtype=float)
+    ticks = np.asarray(data["tick"], dtype=np.int64) if "tick" in data else None
     rows = len(stamps)
     if "q" in data:
         q = np.asarray(data["q"], dtype=float)
@@ -143,5 +144,6 @@ def load_recording(path: str | Path):
         contact_i = None if contact is None or not np.all(np.isfinite(contact[i])) else contact[i]
         samples.append(SensorSample(
             float(stamps[i]), q[i], dq[i], gyro[i], acc[i], quat_i, contact_i,
+            None if ticks is None else int(ticks[i]),
         ))
     return samples, truth
