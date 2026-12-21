@@ -1,100 +1,108 @@
-# G1 Leg Odometry
+# G1 C++ Leg Odometry
 
-基于 Unitree G1 的 IMU 与关节编码器的三维腿部里程计。核心采用接触辅助右不变 EKF，支持传统控制器和 RL 控制器，不读取控制指令或仿真真值。
+基于 Unitree G1 的 IMU 与关节编码器的全频三维腿部里程计。估计器、在线采集、离线回放和 Web 服务均使用 C++，Web 页面为静态 HTML/JavaScript。
 
-## 安装与运行
+## 环境设置与构建
 
-要求 Ubuntu、Python 3.11、C 构建工具。`setup_uv.sh` 自动安装 uv，优先复用本机 CycloneDDS 和 `~/unitree_sdk2_python`，缺失时才从源码安装。
+项目不需要 `uv` 或 Python 虚拟环境。初始化脚本会检查编译工具、Eigen 3.4、MuJoCo、Unitree C++ SDK 和 CycloneDDS，优先复用现有安装，缺失时自动下载到项目 `.deps/`，随后完成构建：
 
 ```bash
 cd ~/code/leg_odometry
-bash setup_uv.sh
-source .venv/bin/activate
+bash scripts/setup.sh
 ```
 
-启动 G1 DDS 在线里程计：
+如果缺少 `git/cmake/g++/curl/tar`，脚本会提示对应的 Ubuntu 安装命令。`bash scripts/setup.sh --no-build` 只检查并生成环境文件 `.deps/env.sh`，不执行编译。
+
+可选环境变量：
+
+- `UNITREE_SDK2_PATH`：Unitree C++ SDK 路径，默认查找 `~/code/unitree_sdk2`、`~/unitree_sdk2`、`.deps/unitree_sdk2`，并递归搜索 `$HOME/code` 下最多 9 层的 `unitree_sdk2`。也可以显式指定，例如：
+
+  ```bash
+  UNITREE_SDK2_PATH=$HOME/code/policy_deploy_0612/library/robot_shared/library/unitree_sdk2 \
+    bash scripts/setup.sh
+  ```
+- `MUJOCO_PREFIX`：MuJoCo 安装路径，默认查找 `.deps/mujoco`、`~/miniconda3/envs/g1wbc` 和系统目录。
+
+后续增量构建直接执行 `bash scripts/build.sh`，会自动加载 `.deps/env.sh`。同一构建还会生成独立 tick 记录器 `build/g1_dds_tick_recorder`。
+
+## G1 在线运行
 
 ```bash
-g1-leg-odometry \
+build/g1_leg_odometry \
   --net eth0 \
-  --config g1.toml \
-  --output results/test.csv
-```
-
-如需同时启动前端 3D 实时路径页面，配置一个本机可访问的 IP（例如本机 `0.0.0.0:8080` 或指定网卡 IP）：
-
-```bash
-g1-leg-odometry \
-  --net eth0 \
-  --config g1.toml \
-  --output results/test.csv \
+  --output results/walk_01.csv \
+  --process-rate 0 \
   --web-ui 0.0.0.0:8080
 ```
 
-浏览器打开 `http://<配置的 IP>:8080/` 即可看到实时 3D 路径；轨迹会永久保留、颜色渐变表示历史，左键旋转、右键/Shift+左键平移、滚轮缩放。不配置 `--web-ui` 时不会启动网页，也不会向外发送数据。
+- `--net` 按实际网卡修改。
+- `--process-rate 0` 表示处理全部输入帧；设为 200 表示按 tick 均匀处理 200 Hz。
+- 本机浏览器打开 `http://127.0.0.1:8080/`；从其他电脑访问时使用 G1 的 IP。
+- 按一次 Ctrl+C，等待订阅、Web 服务和文件关闭。
 
-同时生成：
-
-- `results/test.csv`：位置、速度、姿态、接触、滑移和滤波诊断量。
-- `results/test_raw.csv`：原始 tick、29 关节 `q/dq`、IMU 和接触输入，可离线重放。
-
-程序只订阅 `rt/lowstate`，不发送控制命令。按 Ctrl+C 停止，退出前会排空异步写入队列。
-
-## 离线与验证
-
-```bash
-# 重放原始传感器记录
-g1-leg-odometry-offline \
-  --input results/test_raw.csv \
-  --output results/replayed.csv \
-  --config g1.toml
-
-# 离线回放并同步推送到 3D 前端页面
-g1-leg-odometry-offline \
-  --input results/test_raw.csv \
-  --output results/tmp_replayed.csv \
-  --config g1.toml \
-  --web-ui 0.0.0.0:8080 \
-  --keep-open
-
-# 带真值的运动学步行验证
-g1-leg-odometry-validate --duration 12 --dt 0.004
-
-g1-leg-odometry-validate --duration 12 --dt 0.004 --slip
-
-# 测试（开发依赖）
-uv pip install --python .venv/bin/python -e '.[dev]'
-pytest
-```
-
-`0.0.0.0` 是服务监听地址。浏览器与程序在同一台电脑时打开 `http://127.0.0.1:8080/`；从局域网另一台电脑访问时使用运行程序的电脑 IP。离线回放指定 `--keep-open` 后，完整轨迹会保留在服务端，回放结束后才打开的浏览器也能加载；看完按 Ctrl+C 停止服务。不加该参数时，回放结束会关闭 Web 服务。
-
-## 项目结构
+输出严格沿用传入名称：
 
 ```text
-leg_odometry/
-├── src/leg_odometry/
-│   ├── odometry.py          # 在线估计器主流程
-│   ├── filter.py            # 接触辅助右不变 EKF
-│   ├── contact.py           # 接触概率、超时恢复
-│   ├── kinematics.py        # G1 正运动学与足端雅可比
-│   ├── trajectory_io.py     # 轨迹、原始数据与离线读取
-│   ├── dds_runner.py        # DDS 与异步 CSV 写入
-│   ├── web_ui.py            # 前端实时路径页面与 SSE 推送
-│   ├── offline.py           # 离线重放
-│   ├── validation.py        # 带真值运动学验证
-│   └── resources/           # G1 模型与默认配置
-├── tests/
-├── docs/
-│   ├── technical_solution.md
-│   └── field_debugging_review.md
-├── pyproject.toml
-└── setup_uv.sh
+results/walk_01.csv       估计轨迹
+results/raw_walk_01.csv   全频原始关节和 IMU
 ```
 
-## 文档
+原始文件固定按 `raw_ + 轨迹文件名` 生成，不提供额外命名参数。每次实验使用不同输出名，同名文件会覆盖。
 
-- [技术方案、数学模型、接口与调参](docs/technical_solution.md)
-- [真机问题复盘、修复过程与后续计划](docs/field_debugging_review.md)
+## 离线回放与 Web 浏览
 
-当前版本面向平地行走。纯足部扭转滑移、长时间腾空和非平地接触仍有观测限制，详见技术文档。
+```bash
+build/g1_leg_odometry \
+  --input results/raw_walk_01.csv \
+  --output results/walk_01_offline.csv \
+  --process-rate 0 \
+  --web-ui 0.0.0.0:8080 \
+  --keep-open
+```
+
+回放结束后才打开浏览器也会收到完整历史轨迹。`--keep-open` 保持页面服务，按 Ctrl+C 退出。页面支持左键旋转、右键或 Shift+左键平移、滚轮缩放、重置视角和清除轨迹。
+
+## 测试
+
+```bash
+bash scripts/run_tests.sh
+```
+
+测试覆盖 SO3、接触速度修正、线性/旋转雅可比和静止站立。独立构建检查之外，还可直接运行：
+
+```bash
+build/g1_leg_odometry --self-test
+```
+
+## 主要文件
+
+```text
+include/leg_odometry/
+├── odometry.hpp              # 估计器公共接口
+├── io.hpp                    # CSV 与数据类型接口
+└── web_ui_server.hpp         # Web 服务接口
+src/
+├── estimator.cpp             # 运动学、接触辅助 EKF 与自测
+├── io.cpp                    # CSV 与 JSON
+├── web_ui_server.cpp         # 原生 HTTP/SSE 服务
+├── main.cpp                  # 在线/离线入口
+└── dds_tick_recorder.cpp     # 独立 DDS 对照记录器
+resources/
+└── g1_kinematics.xml          # G1 双腿、IMU 与足端模型
+web/
+└── index.html                 # 3D 轨迹页面
+scripts/
+├── setup.sh                   # 环境检查、依赖安装与环境文件
+├── build.sh                   # CMake 构建
+└── run_tests.sh               # 构建与自测
+```
+
+滤波参数当前集中在 `src/estimator.cpp` 顶部。修改后重新构建。轨迹 CSV 包含位置、速度、姿态、IMU 零偏、接触、恢复、滑移、位置协方差和足端锚点；原始 CSV 包含 tick、29 关节 `q/dq`、IMU 和四元数。
+
+## 当前适用范围
+
+- 接触辅助右不变 EKF，联合估计姿态、速度、位置、IMU 零偏和左右足端锚点。
+- 左右脚相对高度接触估计、接触足速度观测和静止零速修正。
+- 足底参考中心使用官方 G1 接触点中心 `(0.035, 0, -0.03) m`。
+- 当前地面模型面向近似平地步行；台阶、坡道、跑跳和长时间腾空需要另外建模。
+- 仅使用本体 IMU 与关节数据，长期误差仍会受到足部滑移、接触误判和运动学标定误差影响。
