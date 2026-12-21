@@ -61,6 +61,7 @@ int runOffline(const std::string& input, const std::string& output, const std::s
     const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     std::cout << std::setprecision(10) << "frames=" << writer.frames << " duration_s=" << last_stamp - first_stamp
               << " distance_m=" << path << " endpoint_horizontal_m=" << (last - first).head<2>().norm()
+              << " endpoint_vertical_m=" << (last - first).z()
               << " total_seconds=" << elapsed << " frames_per_second=" << writer.frames / elapsed << std::endl;
     return 0;
 }
@@ -74,6 +75,13 @@ int runOnline(const std::string& network, int domain, const std::string& topic, 
     TickDecimator decimator(rate);
     std::optional<int64_t> previous_tick;
     uint64_t raw_frames = 0;
+    V3 first = V3::Zero();
+    V3 last = V3::Zero();
+    V3 previous = V3::Zero();
+    double path = 0.0;
+    bool have_previous = false;
+    double first_stamp = 0.0;
+    double last_stamp = 0.0;
     const auto started = std::chrono::steady_clock::now();
     unitree::robot::ChannelFactory::Instance()->Init(domain, network);
     unitree::robot::ChannelSubscriber<unitree_hg::msg::dds_::LowState_> subscriber(topic);
@@ -88,10 +96,13 @@ int runOnline(const std::string& network, int domain, const std::string& topic, 
         for (int i = 0; i < 29; ++i) {
             sample.q[i] = msg->motor_state()[i].q();
             sample.dq[i] = msg->motor_state()[i].dq();
+            sample.tau[i] = msg->motor_state()[i].tau_est();
+            sample.ddq[i] = msg->motor_state()[i].ddq();
         }
         for (int i = 0; i < 3; ++i) {
             sample.gyro[i] = msg->imu_state().gyroscope()[i];
             sample.acc[i] = msg->imu_state().accelerometer()[i];
+            sample.rpy[i] = msg->imu_state().rpy()[i];
         }
         for (int i = 0; i < 4; ++i) sample.quat[i] = msg->imu_state().quaternion()[i];
         writeRaw(raw, sample);
@@ -102,6 +113,12 @@ int runOnline(const std::string& network, int domain, const std::string& topic, 
         const State state = estimator.update(sample);
         writer.write(state);
         if (web_ui) web_ui->broadcast(stateJson(state));
+        if (!have_previous) first = state.position;
+        else path += (state.position - previous).norm();
+        previous = last = state.position;
+        if (!have_previous) first_stamp = state.stamp;
+        last_stamp = state.stamp;
+        have_previous = true;
         if (writer.frames % 500 == 0) {
             const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
             std::cout << "cpp_odometry rate=" << writer.frames / elapsed << " Hz p=" << state.position.transpose() << std::endl;
@@ -110,6 +127,14 @@ int runOnline(const std::string& network, int domain, const std::string& topic, 
     while (running.load()) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     subscriber.CloseChannel();
     raw.flush();
+    if (writer.frames > 0) {
+        const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        std::cout << std::setprecision(10) << "frames=" << writer.frames << " raw_frames=" << raw_frames
+                  << " duration_s=" << last_stamp - first_stamp << " distance_m=" << path
+                  << " endpoint_horizontal_m=" << (last - first).head<2>().norm()
+                  << " endpoint_vertical_m=" << (last - first).z()
+                  << " total_seconds=" << elapsed << " frames_per_second=" << writer.frames / elapsed << std::endl;
+    }
     return 0;
 }
 

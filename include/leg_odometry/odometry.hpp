@@ -14,9 +14,12 @@ struct Sample {
     int64_t tick = 0;
     std::array<double, 29> q{};
     std::array<double, 29> dq{};
+    std::array<double, 29> tau{};
+    std::array<double, 29> ddq{};
     Eigen::Vector3d gyro = Eigen::Vector3d::Zero();
     Eigen::Vector3d acc = Eigen::Vector3d::Zero();
     Eigen::Vector4d quat = Eigen::Vector4d(1.0, 0.0, 0.0, 0.0);
+    Eigen::Vector3d rpy = Eigen::Vector3d::Zero();
 };
 
 struct State {

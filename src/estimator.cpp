@@ -46,6 +46,7 @@ constexpr double INITIAL_GYRO_BIAS_STD = 0.03;
 constexpr double INITIAL_ACC_BIAS_STD = 0.20;
 constexpr double INITIAL_FOOT_STD = 0.01;
 constexpr double TOUCHDOWN_FOOT_STD = 0.02;
+constexpr double TOUCHDOWN_FOOT_Z_STD = 0.005;
 constexpr double ANGULAR_ACCEL_TAU = 0.03;
 constexpr double MAX_PREDICT_DT = 0.01;
 constexpr double CONTACT_ON = 0.72;
@@ -154,6 +155,9 @@ public:
         covariance.middleRows<3>(block).setZero();
         covariance.middleCols<3>(block).setZero();
         covariance.block<3, 3>(block, block) = M3::Identity() * TOUCHDOWN_FOOT_STD * TOUCHDOWN_FOOT_STD;
+        // The floor is planar: a newly planted foot is known to be at the ground height.
+        // Keeping its vertical prior tight stops the position/anchor z gauge from drifting.
+        covariance(block + 2, block + 2) = TOUCHDOWN_FOOT_Z_STD * TOUCHDOWN_FOOT_Z_STD;
     }
 
     void predict(const V3& gyro, const V3& acc, double dt) {

@@ -71,6 +71,9 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 3; ++i) raw << ",gyro_" << i;
         for (int i = 0; i < 3; ++i) raw << ",acc_" << i;
         for (int i = 0; i < 4; ++i) raw << ",quat_" << i;
+        for (int i = 0; i < 29; ++i) raw << ",tau_est_" << i;
+        for (int i = 0; i < 29; ++i) raw << ",ddq_" << i;
+        for (int i = 0; i < 3; ++i) raw << ",rpy_" << i;
         raw << ",contact_0,contact_1\n";
     }
     uint64_t frames = 0;
@@ -99,6 +102,9 @@ int main(int argc, char** argv) {
                     for (float value : state->imu_state().gyroscope()) raw << ',' << value;
                     for (float value : state->imu_state().accelerometer()) raw << ',' << value;
                     for (float value : state->imu_state().quaternion()) raw << ',' << value;
+                    for (int i = 0; i < 29; ++i) raw << ',' << state->motor_state()[i].tau_est();
+                    for (int i = 0; i < 29; ++i) raw << ',' << state->motor_state()[i].ddq();
+                    for (float value : state->imu_state().rpy()) raw << ',' << value;
                     raw << ",nan,nan\n";
                 }
             }

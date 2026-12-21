@@ -42,15 +42,24 @@ public:
         if (!std::getline(stream, line)) return false;
         const auto f = split(line);
         auto get = [&](const std::string& name) { return std::stod(f[index.at(name)]); };
+        auto getOptional = [&](const std::string& name, double fallback) {
+            const auto it = index.find(name);
+            return it == index.end() ? fallback : std::stod(f[it->second]);
+        };
         sample.stamp = get("stamp");
         sample.tick = static_cast<int64_t>(get("tick"));
         for (int i = 0; i < 29; ++i) {
             sample.q[i] = get("q_" + std::to_string(i));
             sample.dq[i] = get("dq_" + std::to_string(i));
         }
+        for (int i = 0; i < 29; ++i) {
+            sample.tau[i] = getOptional("tau_est_" + std::to_string(i), 0.0);
+            sample.ddq[i] = getOptional("ddq_" + std::to_string(i), 0.0);
+        }
         for (int i = 0; i < 3; ++i) {
             sample.gyro[i] = get("gyro_" + std::to_string(i));
             sample.acc[i] = get("acc_" + std::to_string(i));
+            sample.rpy[i] = getOptional("rpy_" + std::to_string(i), 0.0);
         }
         for (int i = 0; i < 4; ++i) sample.quat[i] = get("quat_" + std::to_string(i));
         return true;
@@ -106,6 +115,9 @@ void writeRawHeader(std::ofstream& raw) {
     for (int i = 0; i < 3; ++i) raw << ",gyro_" << i;
     for (int i = 0; i < 3; ++i) raw << ",acc_" << i;
     for (int i = 0; i < 4; ++i) raw << ",quat_" << i;
+    for (int i = 0; i < 29; ++i) raw << ",tau_est_" << i;
+    for (int i = 0; i < 29; ++i) raw << ",ddq_" << i;
+    for (int i = 0; i < 3; ++i) raw << ",rpy_" << i;
     raw << ",contact_0,contact_1\n";
 }
 
@@ -116,6 +128,9 @@ void writeRaw(std::ofstream& raw, const Sample& sample) {
     for (int i = 0; i < 3; ++i) raw << ',' << sample.gyro[i];
     for (int i = 0; i < 3; ++i) raw << ',' << sample.acc[i];
     for (int i = 0; i < 4; ++i) raw << ',' << sample.quat[i];
+    for (double value : sample.tau) raw << ',' << value;
+    for (double value : sample.ddq) raw << ',' << value;
+    for (int i = 0; i < 3; ++i) raw << ',' << sample.rpy[i];
     raw << ",nan,nan\n";
 }
 
