@@ -134,9 +134,10 @@ void writeRaw(std::ofstream& raw, const Sample& sample) {
     raw << ",nan,nan\n";
 }
 
-std::string stateJson(const State& state) {
+std::string statePayload(const State& state) {
     std::ostringstream json;
-    json << std::setprecision(10) << "data: {\"stamp\":" << state.stamp << ",\"position\":[";
+    json << std::setprecision(10) << "{\"stamp\":" << state.stamp
+         << ",\"path_length\":" << state.path_length << ",\"position\":[";
     json << state.position.x() << ',' << state.position.y() << ',' << state.position.z() << "],\"velocity\":[";
     json << state.velocity.x() << ',' << state.velocity.y() << ',' << state.velocity.z() << "],\"quat\":[";
     for (int i = 0; i < 4; ++i) json << state.quat[i] << (i == 3 ? "" : ",");
@@ -149,8 +150,12 @@ std::string stateJson(const State& state) {
     json << "],[";
     for (int i = 0; i < 3; ++i) json << state.feet[1][i] << (i == 2 ? "" : ",");
     json << "]],\"position_std\":[" << state.position_std.x() << ',' << state.position_std.y() << ','
-         << state.position_std.z() << "]}\n\n";
+         << state.position_std.z() << "]}";
     return json.str();
+}
+
+std::string stateJson(const State& state) {
+    return "data: " + statePayload(state) + "\n\n";
 }
 
 

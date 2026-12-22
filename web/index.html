@@ -21,6 +21,7 @@ button:hover { background: #475569; }
 <div id="panel">
   <h1>G1 3D 实时路径</h1>
   <p id="status">连接中...</p>
+  <p id="length">轨迹长度 0.000 m</p>
   <p>左键旋转 · 右键/Shift+左键平移 · 滚轮缩放</p>
   <p id="pose">—</p>
   <button id="reset">重置视角</button>
@@ -31,6 +32,7 @@ const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 const statusEl = document.getElementById('status');
 const poseEl = document.getElementById('pose');
+const lengthEl = document.getElementById('length');
 
 const dpr = window.devicePixelRatio || 1;
 let width = 0, height = 0;
@@ -40,6 +42,9 @@ let feet = [];
 let contact = [false, false];
 let slip = [0, 0];
 let latestQuat = [1, 0, 0, 0];
+let latestServerLength = 0;
+let lengthBase = 0;
+let lastRawPoint = null;
 
 const target = { x: 0, y: 0, z: 0 };
 let distance = 6;
@@ -208,21 +213,37 @@ function gradientColor(t) {
   return interpColor(midColor, newColor, (t - 0.5) * 2);
 }
 
+const MAX_PATH_SEGMENTS = 12000;
+const PATH_COLOR_BINS = 48;
+
 function drawPath(cam) {
   const n = path.length;
   if (n < 2) return;
-  for (let i = 1; i < n; i++) {
-    const a = project(path[i - 1], cam);
-    const b = project(path[i], cam);
-    if (!a || !b) continue;
+  const stride = Math.max(1, Math.ceil((n - 1) / MAX_PATH_SEGMENTS));
+  let prev = project(path[0], cam);
+  let bin = -1;
+  let open = false;
+  const drawPoint = (i) => {
+    const cur = project(path[i], cam);
     const t = i / (n - 1);
-    ctx.strokeStyle = gradientColor(t);
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
-  }
+    const b = Math.min(PATH_COLOR_BINS - 1, Math.floor(t * PATH_COLOR_BINS));
+    if (b !== bin) {
+      if (open) ctx.stroke();
+      bin = b;
+      ctx.strokeStyle = gradientColor((b + 0.5) / PATH_COLOR_BINS);
+      ctx.beginPath();
+      if (prev) ctx.moveTo(prev.x, prev.y);
+      else if (cur) ctx.moveTo(cur.x, cur.y);
+      open = true;
+    }
+    if (prev && cur) ctx.lineTo(cur.x, cur.y);
+    else if (cur) ctx.moveTo(cur.x, cur.y);
+    prev = cur;
+  };
+  ctx.lineWidth = 2;
+  for (let i = stride; i < n; i += stride) drawPoint(i);
+  if ((n - 1) % stride !== 0) drawPoint(n - 1);
+  if (open) ctx.stroke();
 }
 
 function quatRotate(q, v) {
@@ -296,6 +317,11 @@ function draw() {
   requestAnimationFrame(draw);
 }
 
+function updateLength() {
+  const value = Math.max(0, latestServerLength - lengthBase);
+  lengthEl.textContent = `轨迹长度 ${value.toFixed(3)} m`;
+}
+
 function updatePose(s) {
   const [x, y, z] = s.position;
   const [vx, vy, vz] = s.velocity;
@@ -365,28 +391,49 @@ document.getElementById('reset').addEventListener('click', () => {
 
 document.getElementById('clear').addEventListener('click', () => {
   path.length = 0;
+  lengthBase = latestServerLength;
+  updateLength();
 });
 
 function connect() {
   const es = new EventSource('/stream');
-  es.onopen = () => { statusEl.textContent = '已连接 · 3D 视图保留全部历史轨迹'; };
+  es.onopen = () => {
+    // A (re)connection receives the full server-side history again.
+    path.length = 0;
+    feet = [];
+    contact = [false, false];
+    slip = [0, 0];
+    latestServerLength = 0;
+    lengthBase = 0;
+    lastRawPoint = null;
+    updateLength();
+    statusEl.textContent = '已连接 · 3D 视图显示历史轨迹';
+  };
   es.onerror = () => { statusEl.textContent = '连接中断，尝试重连...'; };
   es.onmessage = (e) => {
     const s = JSON.parse(e.data);
-    path.push({ x: s.position[0], y: s.position[1], z: s.position[2] });
+    const p = { x: s.position[0], y: s.position[1], z: s.position[2] };
+    if (typeof s.path_length === 'number') {
+      latestServerLength = s.path_length;
+    } else if (lastRawPoint) {
+      latestServerLength += len(sub(p, lastRawPoint));
+    }
+    lastRawPoint = p;
+    updateLength();
+    path.push(p);
     latestQuat = s.quat || [1, 0, 0, 0];
-    feet = (s.foot_position || []).map(p => ({ x: p[0], y: p[1], z: p[2] }));
+    feet = (s.foot_position || []).map(fp => ({ x: fp[0], y: fp[1], z: fp[2] }));
     contact = s.contact || [false, false];
     slip = s.slip_probability || [0, 0];
     updatePose(s);
     if (autoFollow) {
-      const p = path[path.length - 1];
       target.x = p.x; target.y = p.y; target.z = p.z;
     }
   };
 }
 
 resize();
+updateLength();
 draw();
 connect();
 </script>

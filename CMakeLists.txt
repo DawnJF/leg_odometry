@@ -50,6 +50,7 @@ set(UNITREE_DDS_LIBRARY_DIR "${UNITREE_SDK2_PATH}/thirdparty/lib/${CMAKE_SYSTEM_
 add_library(leg_odometry_core
   src/estimator.cpp
   src/io.cpp
+  src/udp_sender.cpp
   src/web_ui_server.cpp
 )
 target_include_directories(leg_odometry_core

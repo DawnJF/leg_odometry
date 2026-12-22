@@ -37,6 +37,9 @@ build/g1_leg_odometry \
 
 - `--net` 按实际网卡修改。
 - `--process-rate 0` 表示处理全部输入帧；设为 200 表示按 tick 均匀处理 200 Hz。
+- `--web-ui 0.0.0.0:8080` 启动页面服务；面板显示基座位置、速度和轨迹总长度。页面流按 50 Hz 抽发，长轨迹按段批量绘制，避免点数过多卡顿。
+- `--udp HOST[:PORT]` 开启 UDP 状态输出，默认关闭；`--udp-rate HZ` 设置最大发送频率，开启 UDP 但未指定时默认 100 Hz。
+- Web UI 和 UDP 的状态编码、网络发送在独立输出线程中完成；估计线程只按输出频率做节流判断和状态入队，队列满时丢弃新输出状态，不会阻塞估计。
 - 本机浏览器打开 `http://127.0.0.1:8080/`；从其他电脑访问时使用 G1 的 IP。
 - 按一次 Ctrl+C，等待订阅、Web 服务和文件关闭。
 - 结束时打印处理帧数、轨迹长度和水平/垂直首尾误差；离线回放打印相同指标。
@@ -61,7 +64,25 @@ build/g1_leg_odometry \
   --keep-open
 ```
 
-回放结束后才打开浏览器也会收到完整历史轨迹。`--keep-open` 保持页面服务，按 Ctrl+C 退出。页面支持左键旋转、右键或 Shift+左键平移、滚轮缩放、重置视角和清除轨迹。
+回放结束后才打开浏览器也会收到完整历史轨迹。`--keep-open` 保持页面服务，按 Ctrl+C 退出。页面支持左键旋转、右键或 Shift+左键平移、滚轮缩放、重置视角和清除轨迹。重连时页面会用服务器历史重建轨迹，避免重复累加。
+
+## UDP 状态输出
+
+UDP 输出默认关闭。启用后，每个数据报是一个 UTF-8 JSON 对象，字段与 Web UI 的状态数据一致，包含 `path_length`。发送频率按轨迹状态时间控制，是最大频率；如果处理率低于该值，实际发送频率受处理率限制。Web UI 和 UDP 共用独立输出线程和有界队列，UDP 发送使用非阻塞 socket；输出慢时丢弃新状态，不向估计器施加背压。
+
+```bash
+build/g1_leg_odometry \
+  --net eth0 \
+  --output results/example_udp.csv \
+  --process-rate 0 \
+  --udp 192.168.1.20:9000 \
+  --udp-rate 100
+```
+
+- `--udp HOST` 未写端口时使用默认端口 `9000`。
+- `--udp` 未指定时不会创建 UDP socket；`--udp-rate` 不能单独使用。
+- 离线回放同样支持 `--udp`，便于把历史原始数据转换为 UDP 流。
+- 目标也可以是广播地址；发送端已开启 `SO_BROADCAST`。UDP 不保证到达，接收端应自行绑定目标端口。
 
 ## 测试
 
@@ -81,10 +102,12 @@ build/g1_leg_odometry --self-test
 include/leg_odometry/
 ├── odometry.hpp              # 估计器公共接口
 ├── io.hpp                    # CSV 与数据类型接口
+├── udp_sender.hpp            # UDP 状态输出接口
 └── web_ui_server.hpp         # Web 服务接口
 src/
 ├── estimator.cpp             # 运动学、接触辅助 EKF 与自测
 ├── io.cpp                    # CSV 与 JSON
+├── udp_sender.cpp            # UDP 状态输出
 ├── web_ui_server.cpp         # 原生 HTTP/SSE 服务
 ├── main.cpp                  # 在线/离线入口
 └── dds_tick_recorder.cpp     # 独立 DDS 对照记录器

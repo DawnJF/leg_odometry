@@ -35,7 +35,8 @@ G1 LowState
 | `src/io.cpp` | CSV、JSON 与文件读写 |
 | `src/main.cpp` | 在线/离线命令行入口 |
 | `src/web_ui_server.cpp` | HTTP、SSE、客户端管理和历史轨迹补发 |
-| `web/index.html` | 3D 绘制、旋转、平移、缩放和清除 |
+| `src/udp_sender.cpp` | UDP 状态输出与目标地址解析 |
+| `web/index.html` | 3D 绘制、轨迹长度、旋转、平移、缩放和清除 |
 | `src/dds_tick_recorder.cpp` | 独立轻量 DDS 对照与全频原始记录 |
 | `resources/g1_kinematics.xml` | G1 双腿、IMU 和足端 site |
 
@@ -117,7 +118,7 @@ z_i = ℓ_i − min(ℓ_L, ℓ_R)
 
 独立 C++ 记录器用于测量数据源完整率。已验证当前 G1 去重 tick 约为 1000 Hz，完整输入能够直接用于离线精度比较。轨迹文件严格沿用用户指定的输出名，原始文件固定命名为 `raw_ + 轨迹文件名`，不提供额外命名参数。
 
-## 7. Web 服务
+## 7. Web 服务与 UDP 输出
 
 C++ 原生 HTTP/SSE 服务提供：
 
@@ -125,6 +126,10 @@ C++ 原生 HTTP/SSE 服务提供：
 - `/stream`：实时状态事件流；
 - 新客户端连接时补发服务端保存的完整历史；
 - 有界客户端队列和关闭时资源释放。
+
+状态 JSON 包含 `stamp`、`path_length`、位置、速度、姿态、接触/滑移诊断、足端位置和位置标准差。Web 面板显示当前轨迹总长度；`path_length` 由主循环按全频状态累计，因此不随页面抽帧而变小。页面流按状态时间最多 50 Hz 发送，旧代码的 1000 Hz SSE 发送改为 50 Hz 后，网络消息和浏览器解析开销降低约 20 倍。轨迹绘制按颜色分 48 段批量 stroke，并按最多约 12,000 个线段抽点；旧实现每帧对每个轨迹点单独 `beginPath/stroke`，长轨迹时会明显卡顿。页面重连时会先清空本地路径，再用服务器历史重建，避免历史消息被重复追加。
+
+Web UI 和 UDP 的 JSON 编码、SSE 广播和 UDP 发送由独立输出线程完成。估计线程只在输出时刻把状态副本放入有界队列（上限 8192），不在估计线程中做 JSON 格式化或网络 I/O；队列满时丢弃新输出状态，不阻塞估计。UDP socket 使用非阻塞发送。关闭输出时的轨迹 CSV 与同时开启 Web UI、1000 Hz UDP 时的轨迹 CSV 逐字节一致（已对同一 raw 校验）。
 
 页面相机使用：
 
@@ -134,6 +139,10 @@ up = right × forward
 ```
 
 保证世界右侧与屏幕右侧一致。拖动方向与相机投影一致。
+
+### 7.1 UDP 输出
+
+UDP 输出默认关闭，通过 `--udp HOST[:PORT]` 开启，`--udp-rate HZ` 设置最大发送频率（未指定时默认 100 Hz）。每个数据报是一个 UTF-8 JSON 对象，字段与 Web UI 状态数据相同，包含 `path_length`。发送按轨迹状态时间节流，不阻塞估计器；目标支持广播地址（开启 `SO_BROADCAST`）。实现位于 `src/udp_sender.cpp`，发送逻辑复用 Web 状态 JSON 的 `statePayload`。
 
 ## 8. 验证结果与边界
 

@@ -24,6 +24,7 @@ struct Sample {
 
 struct State {
     double stamp = 0.0;
+    double path_length = 0.0;
     Eigen::Vector3d position = Eigen::Vector3d::Zero();
     Eigen::Vector3d velocity = Eigen::Vector3d::Zero();
     Eigen::Vector4d quat = Eigen::Vector4d(1.0, 0.0, 0.0, 0.0);

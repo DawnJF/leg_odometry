@@ -55,6 +55,7 @@ private:
     std::optional<int64_t> last;
 };
 
+std::string statePayload(const State& state);
 std::string stateJson(const State& state);
 void writeRawHeader(std::ofstream& raw);
 void writeRaw(std::ofstream& raw, const Sample& sample);
