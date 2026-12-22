@@ -35,7 +35,9 @@ constexpr double GYRO_BIAS_NOISE = 0.0005;
 constexpr double ACC_BIAS_NOISE = 0.008;
 constexpr double JOINT_NOISE = 0.0015;
 constexpr double CONTACT_NOISE = 0.006;
-constexpr double CONTACT_VELOCITY_NOISE = 0.06;
+// The encoder-derived stance-foot velocity is noisier in the field than the
+// kinematic model alone suggests; this value was validated on the 1000 Hz runs.
+constexpr double CONTACT_VELOCITY_NOISE = 0.11;
 constexpr double CONTACT_VELOCITY_EVIDENCE_HZ = 25.0;
 constexpr double CONTACT_VELOCITY_NIS_GATE = 16.27;
 constexpr double ORIENTATION_NOISE = 0.08;
@@ -169,9 +171,10 @@ public:
         velocity += world_acc * dt;
         rotation = r * expSO3(omega * dt);
         M21 f = M21::Identity();
+        // Right-invariant (body-frame) orientation error: R = R_hat exp(dtheta).
         f.block<3, 3>(THETA, THETA) = expSO3(-omega * dt);
-        f.block<3, 3>(THETA, GYRO_BIAS) = -r * dt;
-        f.block<3, 3>(VELOCITY, THETA) = -skew(r * force) * dt;
+        f.block<3, 3>(THETA, GYRO_BIAS) = -M3::Identity() * dt;
+        f.block<3, 3>(VELOCITY, THETA) = -r * skew(force) * dt;
         f.block<3, 3>(VELOCITY, ACC_BIAS) = -r * dt;
         f.block<3, 3>(POSITION, VELOCITY) = M3::Identity() * dt;
         f.block<3, 3>(POSITION, THETA) = 0.5 * f.block<3, 3>(VELOCITY, THETA) * dt;
@@ -191,7 +194,7 @@ public:
     void updateOrientation(const M3& measured) {
         H3 h = H3::Zero();
         h.block<3, 3>(0, THETA) = M3::Identity();
-        update(h, logSO3(measured * rotation.transpose()), M3::Identity() * ORIENTATION_NOISE * ORIENTATION_NOISE);
+        update(h, logSO3(rotation.transpose() * measured), M3::Identity() * ORIENTATION_NOISE * ORIENTATION_NOISE);
     }
 
     Diagnostics updateContact(int i, const V3& h_relative, const J3& jacobian,
@@ -200,8 +203,7 @@ public:
         if (probability < 0.02) return diagnostics;
         const int foot = i == 0 ? FOOT_L : FOOT_R;
         H3 h = H3::Zero();
-        const V3 rotated = rotation * h_relative;
-        h.block<3, 3>(0, THETA) = rotation.transpose() * skew(rotated);
+        h.block<3, 3>(0, THETA) = skew(h_relative);
         h.block<3, 3>(0, POSITION) = -rotation.transpose();
         h.block<3, 3>(0, foot) = rotation.transpose();
         const V3 predicted = rotation.transpose() * (feet[i] - position);
@@ -223,8 +225,10 @@ public:
     void updateContactVelocity(const V3& relative_velocity, double probability, double dt) {
         if (probability < 0.8) return;
         H3 h = H3::Zero();
+        const V3 rotated_velocity = rotation * relative_velocity;
+        h.block<3, 3>(0, THETA) = -rotation * skew(relative_velocity);
         h.block<3, 3>(0, VELOCITY) = M3::Identity();
-        const V3 innovation = -(velocity + rotation * relative_velocity);
+        const V3 innovation = -(velocity + rotated_velocity);
         const double evidence = std::min(1.0, dt * CONTACT_VELOCITY_EVIDENCE_HZ);
         const M3 noise = M3::Identity() * CONTACT_VELOCITY_NOISE * CONTACT_VELOCITY_NOISE /
             std::max(evidence, 1e-3) / std::max(probability, 0.05);
@@ -250,7 +254,7 @@ private:
         const M3 s = h * ph_t + noise;
         const Eigen::Matrix<double, 21, 3> gain = s.ldlt().solve(ph_t.transpose()).transpose();
         const Eigen::Matrix<double, 21, 1> delta = gain * innovation;
-        rotation = expSO3(delta.segment<3>(THETA)) * rotation;
+        rotation = rotation * expSO3(delta.segment<3>(THETA));
         velocity += delta.segment<3>(VELOCITY);
         position += delta.segment<3>(POSITION);
         gyro_bias += delta.segment<3>(GYRO_BIAS);
@@ -532,7 +536,7 @@ int selfTest(const std::string& model) {
     Filter filter;
     filter.initialize(M3::Identity(), V3::Zero(), V3::Zero(), {V3::Zero(), V3::Zero()});
     filter.velocity = V3(0.2, -0.1, 0.05);
-    for (int i = 0; i < 40; ++i) filter.updateContactVelocity(V3::Zero(), 1.0, 0.01);
+    for (int i = 0; i < 200; ++i) filter.updateContactVelocity(V3::Zero(), 1.0, 0.01);
     if (filter.velocity.norm() > 0.01) throw std::runtime_error("contact velocity correction failed");
     Kinematics kinematics(model);
     std::array<double, 29> q{};

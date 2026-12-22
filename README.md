@@ -30,7 +30,7 @@ bash scripts/setup.sh
 ```bash
 build/g1_leg_odometry \
   --net eth0 \
-  --output results/walk_01.csv \
+  --output results/example_01.csv \
   --process-rate 0 \
   --web-ui 0.0.0.0:8080
 ```
@@ -44,8 +44,8 @@ build/g1_leg_odometry \
 输出严格沿用传入名称：
 
 ```text
-results/walk_01.csv       估计轨迹
-results/raw_walk_01.csv   全频原始关节和 IMU
+results/example_01.csv       估计轨迹
+results/raw_example_01.csv   全频原始关节和 IMU
 ```
 
 原始文件固定按 `raw_ + 轨迹文件名` 生成，不提供额外命名参数。每次实验使用不同输出名，同名文件会覆盖。
@@ -54,8 +54,8 @@ results/raw_walk_01.csv   全频原始关节和 IMU
 
 ```bash
 build/g1_leg_odometry \
-  --input results/raw_walk_01.csv \
-  --output results/walk_01_offline.csv \
+  --input results/raw_example_01.csv \
+  --output results/example_01_offline.csv \
   --process-rate 0 \
   --web-ui 0.0.0.0:8080 \
   --keep-open
@@ -102,7 +102,7 @@ scripts/
 
 ## 精度评估与数据采集
 
-当前全频记录 `results/20261221_cpp_full_2`（起终点接近）的水平首尾误差约 `0.157 m`，轨迹长度约 `63.8 m`；初始静止约 `2.5 s` 的位置漂移小于 `1 mm`。没有外部位置真值时，首尾闭合误差只能作为同输入下的相对指标。详细分析、已修复的垂直漂移问题和后续数据采集建议见 [`docs/accuracy_review.md`](docs/accuracy_review.md)。
+当前 1000 Hz 闭环数据为 `results/mix_01`、`mix_02`、`walk_01`、`walk_02`、`walk_03`（各含轨迹 CSV 和 `raw_` 原始文件），起终点位置误差均不超过 `0.2 m`。对现有 raw 离线重放，当前默认参数下 5 段的水平首尾误差均值为 `0.518 m`（原先在线录制输出为 `0.658 m`）；更早的 1000 Hz 记录 `results/legacy/20261221_cpp_full_2` 由 `0.157 m` 降到 `0.036 m`。没有外部位置真值时，首尾闭合误差只能作为同输入下的相对指标。详细分析、参数取舍和后续数据采集建议见 [`docs/accuracy_review.md`](docs/accuracy_review.md)。
 
 ## 当前适用范围
 
