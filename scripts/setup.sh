@@ -46,8 +46,11 @@ if [[ ! -f "$sdk/include/unitree/robot/channel/channel_subscriber.hpp" && -d "$H
       sdk="$candidate"
       break
     fi
-  done < <(find "$HOME/code" -maxdepth 9 -type f \
+  done < <(find "$HOME/code" -maxdepth 12 -type f \
     -path '*/unitree_sdk2/include/unitree/robot/channel/channel_subscriber.hpp' -print0)
+fi
+if [[ -f "$sdk/include/unitree/robot/channel/channel_subscriber.hpp" ]]; then
+  echo "复用已存在的 Unitree C++ SDK：$sdk"
 fi
 if [[ ! -f "$sdk/include/unitree/robot/channel/channel_subscriber.hpp" ]]; then
   echo "下载 Unitree C++ SDK"
@@ -55,7 +58,10 @@ if [[ ! -f "$sdk/include/unitree/robot/channel/channel_subscriber.hpp" ]]; then
   sdk="$DEPS/unitree_sdk2"
 fi
 if [[ ! -f "$sdk/lib/$ARCH/libunitree_sdk2.a" || ! -f "$sdk/thirdparty/lib/$ARCH/libddsc.so" ]]; then
-  echo "Unitree SDK 在 $sdk 缺少 $ARCH 预编译库，请检查 SDK 版本或手动编译 CycloneDDS。" >&2
+  echo "Unitree SDK 在 $sdk 缺少 $ARCH 预编译库：" >&2
+  echo "  $sdk/lib/$ARCH/libunitree_sdk2.a" >&2
+  echo "  $sdk/thirdparty/lib/$ARCH/libddsc.so" >&2
+  echo "请用 UNITREE_SDK2_PATH 指向含预编译库的 SDK，或按 SDK 文档自行编译。" >&2
   exit 1
 fi
 

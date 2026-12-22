@@ -69,7 +69,7 @@ function(configure_unitree_app target)
     "${UNITREE_SDK2_PATH}/thirdparty/include/ddsc"
   )
   target_link_directories(${target} PRIVATE "${UNITREE_DDS_LIBRARY_DIR}")
-  target_link_libraries(${target} PRIVATE "${UNITREE_LIBRARY}" ddscxx ddsc)
+  target_link_libraries(${target} PRIVATE "${UNITREE_LIBRARY}" ddscxx ddsc Threads::Threads)
 endfunction()
 
 add_executable(g1_leg_odometry src/main.cpp)
